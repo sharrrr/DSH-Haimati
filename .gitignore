@@ -1,0 +1,36 @@
+# 本地依赖及打包产物
+node_modules/
+*.tgz
+
+# 宿主、会话及插件本地数据
+.dsh/
+profiles/
+sessions/
+archive/
+notes/
+data/
+memory/
+logs/
+*.jsonl
+*.log
+*.sqlite*
+*.db
+*.db-*
+
+# 凭据及本机配置
+.env
+.env.*
+.npmrc
+.credentials*
+*credentials*.json
+*credentials*.yaml
+*credentials*.yml
+*.pem
+*.key
+*.local
+cordis.local.yml
+cordis.local.yaml
+
+# 本机编辑器与系统文件
+.DS_Store
+Thumbs.db

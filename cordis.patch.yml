@@ -1,0 +1,8 @@
+- insert:
+    - id: haimati
+      name: dsh-haimati
+      disabled: true
+      config:
+        dataRoot: ''
+        mainSessionIds: []
+        archiveIntervalMs: 30000
