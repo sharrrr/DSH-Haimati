@@ -207,7 +207,7 @@ export function mountRecall(ctx, api, _config) {
   async function associate(state, users, question, turn, signal, route, recoveryMs) {
     const session = state.agent.session;
     const dialogue = conversationWindow(session.deriveMessages(), new Set(users.map(row => row.id)), question);
-    const candidates = await boundedRead(() => api.memory.conversationCandidates(dialogue), [signal],
+    const candidates = await boundedRead(() => state.memory.conversationCandidates(dialogue), [signal],
       () => warn('conversation memory read failed'));
     const previous = state.ambiguity?.turn === turn - 1 ? state.ambiguity : undefined;
     const checked = state.checkedLookup?.turn === turn - 1 ? state.checkedLookup : undefined;
@@ -241,7 +241,7 @@ export function mountRecall(ctx, api, _config) {
 
     const signal = AbortSignal.any([lookupSignal, state.stop.signal]);
     const session = state.agent.session;
-    if (typeof api.memory.conversationCandidates === 'function') {
+    if (typeof state.memory.conversationCandidates === 'function') {
       const choice = await associate(state, users, question, claim.turn, signal, route);
       if (signal.aborted) return true;
       const timing = { turn: claim.turn, userIds: users.map(row => row.id), choice, lookupNotice: lookupNotice(choice.intent) };
@@ -274,8 +274,8 @@ export function mountRecall(ctx, api, _config) {
     if (!state.fresh || claim.messages.length !== 1 || state.stepStarted) return allowWithoutOpening;
     const [message] = users;
     const context = await boundedRead(
-      async () => typeof api.memory.openingContext === 'function'
-        ? api.memory.openingContext(question) : { selected: await api.memory.opening(), later: [] },
+      async () => typeof state.memory.openingContext === 'function'
+        ? state.memory.openingContext(question) : { selected: await state.memory.opening(), later: [] },
       [signal], () => warn('opening memory read failed'),
     );
     if (signal.aborted) return true;
@@ -344,7 +344,7 @@ export function mountRecall(ctx, api, _config) {
       if (openingCheck) {
         material = openingCheck.material;
       } else if (opening && !timedRecall) {
-        const note = await boundedRead(() => api.memory.opening(),
+        const note = await boundedRead(() => state.memory.opening(),
           [input.signal, state.stop.signal], () => warn('opening memory read failed'));
         material = buildRecall(wrapped, [note], true, undefined, visible);
       }
@@ -352,7 +352,7 @@ export function mountRecall(ctx, api, _config) {
       // Preserve the self-selected hand-off on a fresh chat. After an in-place compaction
       // the current topic can already differ from that hand-off.
       const canAssociate = users.length && !openingCheck?.preflight && !openingCheck?.hide && (!material.entries.length || !state.fresh);
-      if (canAssociate && typeof api.memory.conversationCandidates === 'function') {
+      if (canAssociate && typeof state.memory.conversationCandidates === 'function') {
         const signal = AbortSignal.any([input.signal, state.stop.signal]);
         const choice = timing ?? await associate(state, users, userText, input.turn, signal, input.modelSelection);
         if (!signal.aborted) {
@@ -391,8 +391,8 @@ export function mountRecall(ctx, api, _config) {
             material = { entries: [], text: replyContext };
           }
         }
-      } else if (!opening && typeof api.memory.conversationCandidates !== 'function') {
-        const found = await boundedRead(() => api.memory.recall(userText, RECALL_LIMIT * 2),
+      } else if (!opening && typeof state.memory.conversationCandidates !== 'function') {
+        const found = await boundedRead(() => state.memory.recall(userText, RECALL_LIMIT * 2),
           [input.signal, state.stop.signal], () => warn('topic memory read failed'));
         material = buildRecall(wrapped, Array.isArray(found) ? found : [], false, state.recent, visible);
       }
@@ -418,6 +418,7 @@ export function mountRecall(ctx, api, _config) {
   function attach(agent) {
     if (!active || !api.isMain(agent.id) || states.has(agent.id)) return;
     const state = {
+      memory: api.forSession ? api.forSession(agent.id).memory : api.memory,
       agent, fresh: !agent.session.requestHeader(),
       compacted: agent.session.deriveMessages().some(message => message.source?.kind === 'compact-checkpoint'),
       stop: new AbortController(), recent: new Map(), disposers: [],

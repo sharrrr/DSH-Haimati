@@ -1,6 +1,6 @@
 {
   "name": "dsh-haimati",
-  "version": "0.1.72",
+  "version": "0.1.73-rc.1",
   "description": "Haimati（海马体）为 DeepSeek Harness 提供本地会话归档、重点记忆与按需查证。桌面参照组合 DSH 0.2.2-rc.5 / Electron 44.7.0。",
   "license": "MIT",
   "type": "module",
@@ -32,6 +32,7 @@
     "src/archive.mjs",
     "src/conversation-recall.mjs",
     "src/index.mjs",
+    "src/identities.mjs",
     "src/lookup-materials.mjs",
     "src/lookup-reader.mjs",
     "src/lookup.mjs",

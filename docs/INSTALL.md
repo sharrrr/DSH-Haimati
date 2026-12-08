@@ -1,18 +1,18 @@
 # 安装、停用与归档迁移
 
-Haimati（海马体）是 DeepSeek Harness（DSH）的本地插件。安装包名为 `dsh-haimati`，组件 ID 为 `haimati`。本页以 0.1.72 和 Windows 桌面为例。
+Haimati（海马体）是 DeepSeek Harness（DSH）的本地插件。安装包名为 `dsh-haimati`，组件 ID 为 `haimati`。本页以 Windows 桌面为例。多身份候选的会话分组与单向原话授权见[首页配置示例](../README.md#multiple-identities)。
 
 ## 1. 准备空白宿主和安装包
 
-- 同版原实现的桌面实测组合为 DSH `0.2.2-rc.5` 与 Electron `44.7.0`。`package.json` 的 Node.js 要求是 `>=24`，各 DSH peer 依赖接受清单列出的 `0.2.2-rc.1 || 0.2.2-rc.5`。本页以 rc.5 说明桌面操作，公开件的验证范围以本轮独立核验为准。
+- 0.1.72 原实现的桌面实测组合为 DSH `0.2.2-rc.5` 与 Electron `44.7.0`。`package.json` 的 Node.js 要求是 `>=24`，各 DSH peer 依赖接受清单列出的 `0.2.2-rc.1 || 0.2.2-rc.5`。本页以 rc.5 说明桌面操作，公开件的验证范围以本轮独立核验为准。
 - 首次试用可在测试虚拟机或单独的操作系统用户下正常启动 DSH，使用空白的应用数据、`DSH_HOME` 和工作区。若桌面要求登录，由你使用试验身份完成。只建立合成会话。
-- 已有公开安装包时，保留一份 `dsh-haimati-0.1.72.tgz`。若交付同时提供 SHA-256，请先将安装包的完整路径赋给变量，再用 `Get-FileHash -Algorithm SHA256 -LiteralPath "$packagePath"` 核对。恢复安装也使用这份留存文件。
+- 已有候选安装包时，保留一份 `dsh-haimati-0.1.73-rc.1.tgz`。若交付同时提供 SHA-256，请先将安装包的完整路径赋给变量，再用 `Get-FileHash -Algorithm SHA256 -LiteralPath "$packagePath"` 核对。恢复安装也使用这份留存文件。
 - 从本项目源码准备安装包时，在含 `package.json` 的目录运行下面的命令。`npm pack` 在当前目录生成 tgz，随后把它留存在一个稳定路径。
 
 ```powershell
 node --version
 npm pack --offline --ignore-scripts
-Get-FileHash -Algorithm SHA256 -LiteralPath .\dsh-haimati-0.1.72.tgz
+Get-FileHash -Algorithm SHA256 -LiteralPath .\dsh-haimati-0.1.73-rc.1.tgz
 ```
 
 ## 2. 先取得主会话 ID
@@ -78,7 +78,7 @@ try {
 
 `[IO.Path]::GetFullPath((Join-Path (Get-Location).Path 'haimati-data')).Replace('\', '/')`
 
-`mainSessionIds` 可填多个明确选择的主会话，每个会话各有独立原档，但同一 `dataRoot` 的重点库共享。若希望新会话使用不同身份或重点，从新建会话和新的 `dataRoot` 开始。高级用法可通过 `mainPreset` 绑定一个专属主预设 ID，它与显式 ID 选择是并集。只做点对点迁移时，使用明确的 `mainSessionIds` 即可。该组件要求至少一种有效绑定，普通队友无法作为此处的主会话目标。插件另有自己的只读查档子会话。
+`mainSessionIds` 可填多个明确选择的主会话，每个会话各有独立原档，但旧配置下同一 `dataRoot` 的重点库共享。若希望新会话使用不同身份或重点，从新建会话和新的 `dataRoot` 开始。高级用法可通过 `mainPreset` 绑定一个专属主预设 ID，它与显式 ID 选择是并集。只做点对点迁移时，使用明确的 `mainSessionIds` 即可。该组件要求至少一种有效绑定，普通队友无法作为此处的主会话目标。插件另有自己的只读查档子会话。
 
 同一个真实 `dataRoot` 同时只允许一个活动写入者，指向同一目录的路径别名也共用锁。发现 `Cannot acquire the writer lock` 时，确认哪个宿主仍在写，停用它或正常退出，待其结束后再启用新实例。底层 SQLite 文件是锁载体，文件仍存在属于正常状态。
 

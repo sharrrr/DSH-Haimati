@@ -1,7 +1,8 @@
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { noteFile } from './identities.mjs';
+import { isAbsolute } from 'node:path';
 import { shortlistConversationNotes } from './conversation-recall.mjs';
 import { groundingContext, groundNote } from './note-grounding.mjs';
 
@@ -311,7 +312,7 @@ function ordinaryOpeningNotes(state, question) {
   return notes.filter(note => candidates.has(note));
 }
 
-function openingContext(state, question) {
+function openingContext(state, question, owned) {
   const selectedIndex = state.notes.findIndex(note => note.id === state.openingId);
   if (selectedIndex === -1) return { selected: null, ordinary: ordinaryOpeningNotes(state, question) };
   const selected = state.notes[selectedIndex];
@@ -320,20 +321,23 @@ function openingContext(state, question) {
   const active = new Set(activeNotes(state));
   // The store appends in commit order. Do not infer succession from clocks or IDs.
   const later = state.notes.slice(selectedIndex + 1)
-    .filter(note => note.source.sessionId === sessionId && active.has(note));
+    .filter(note => active.has(note) && (note.source.sessionId === sessionId || owned?.has(note.source.sessionId)));
   if (later.length <= 3) return { selected, later };
   const relevant = matchingNotes(later, question + '\n' + selected.text, 2);
   const candidates = new Set([...relevant, later.at(-1)]);
   return { selected, later: later.filter(note => candidates.has(note)) };
 }
 
-export function createMemory(ctx, api, _config) {
+export function createMemory(ctx, api, config = {}) {
   if (!isAbsolute(api.root)) throw new TypeError('Memory data root must be absolute.');
-  const filename = join(api.root, 'memory', 'notes.json');
+  function fileFor(identity) {
+    if (api.identities && (!identity || api.identities.get(identity.id) !== identity)) throw new Error('Unknown memory identity');
+    return noteFile(api.root, identity, config.legacyMemoryOwner);
+  }
   const sourceFor = trackSources(ctx, id => api.isMain(id));
   const shutdown = new AbortController();
   let disposed = false;
-  let writes = Promise.resolve();
+  const writes = new Map();
 
   function isMainAgent(agent) {
     const session = agent?.session;
@@ -348,7 +352,9 @@ export function createMemory(ctx, api, _config) {
     if (!isMainAgent(exec?.agent)) {
       return Promise.resolve(failure('not_main', '只有主会话可以操作重点记忆。', id));
     }
-    const operation = writes.then(async () => {
+    const filename = fileFor(api.identityFor?.(exec.agent.session.id));
+    const previous = writes.get(filename) ?? Promise.resolve();
+    const operation = previous.then(async () => {
       if (!isMainAgent(exec.agent) || exec.signal?.aborted) {
         return failure('cancelled', '本次操作在提交前已取消。', id);
       }
@@ -364,7 +370,7 @@ export function createMemory(ctx, api, _config) {
         return failure('storage_failed', '未能读取或提交重点存储，请核查后重试。', id);
       }
     });
-    writes = operation.then(() => {}, () => {});
+    writes.set(filename, operation.then(() => {}, () => {}));
     return operation;
   }
 
@@ -453,27 +459,31 @@ export function createMemory(ctx, api, _config) {
     disposed = true;
     shutdown.abort();
     // Keep the directory lease until an atomic replacement already underway settles.
-    return writes;
+    return Promise.all(writes.values());
   });
 
-  async function read(action, fallback) {
-    try {
-      await writes;
-      return action(await readState(filename));
-    } catch {
-      // A storage error must not block preparing an ordinary chat turn.
-      return fallback;
+  function forIdentity(identity) {
+    const filename = fileFor(identity);
+    async function read(action, fallback) {
+      try {
+        await writes.get(filename);
+        return action(await readState(filename));
+      } catch {
+        // A storage error must not block preparing an ordinary chat turn.
+        return fallback;
+      }
     }
-  }
 
-  return {
-    opening: () => read(state => state.notes.find(note => note.id === state.openingId) ?? null, null),
-    knownNoteIds: ids => read(state => state.notes.filter(note => ids.has(note.id)).map(note => note.id), []),
-    openingContext: question => read(state => openingContext(state, question), null),
-    conversationCandidates: dialogue => read(state => shortlistConversationNotes(activeNotes(state), dialogue), []),
-    recall: (text, limit = 3) => {
-      if (!nonempty(text) || !Number.isSafeInteger(limit) || limit <= 0) return Promise.resolve([]);
-      return read(state => matchingNotes(activeNotes(state), text, limit), []);
-    },
-  };
+    return {
+      opening: () => read(state => state.notes.find(note => note.id === state.openingId) ?? null, null),
+      knownNoteIds: ids => read(state => state.notes.filter(note => ids.has(note.id)).map(note => note.id), []),
+      openingContext: question => read(state => openingContext(state, question, identity?.owned), null),
+      conversationCandidates: dialogue => read(state => shortlistConversationNotes(activeNotes(state), dialogue), []),
+      recall: (text, limit = 3) => {
+        if (!nonempty(text) || !Number.isSafeInteger(limit) || limit <= 0) return Promise.resolve([]);
+        return read(state => matchingNotes(activeNotes(state), text, limit), []);
+      },
+    };
+  }
+  return api.identities ? { forIdentity } : forIdentity();
 }

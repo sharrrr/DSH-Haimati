@@ -1,3 +1,4 @@
+import { archiveAccess } from './identities.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
@@ -219,17 +220,17 @@ export function createArchive(ctx, api, config = {}) {
     return found.filter(Boolean)
   }
 
-  async function readLocal(id) {
+  async function readLocal(id, identity) {
     const location = paths(id)
     const state = await readState(location.state)
-    if (!state) return undefined
+    if (!state || !archiveAccess(identity, state)) return undefined
     if (state.header.id !== id) throw new Error('Archive session identity mismatch')
     const bytes = await ifMissing(() => readFile(location.raw), Buffer.alloc(0))
     return { state, ...readPrefix(bytes) }
   }
 
   function main(id, header) {
-    if (header?.origin === 'subagent') return false
+    if (header?.origin === 'subagent' || header?.parentSession || header?.delegationDepth > 0) return false
     if (api.sessionIds.has(id)) return true
     if (!header || header.origin !== undefined || header.parentSession != null
       || (header.delegationDepth ?? 0) !== 0 || header.agentPreset === LOOKUP_PRESET) return false
@@ -384,32 +385,34 @@ export function createArchive(ctx, api, config = {}) {
     return serialize(sessionId, () => runSync(sessionId))
   }
 
-  function inspect(id, project) {
+  function inspect(identity, id, project) {
     return serialize(id, async () => {
-      const archived = await readLocal(id)
+      const archived = await readLocal(id, identity)
       if (!archived) return []
       const { events, state } = archived
       return project(events, state, Math.min(state.confirmedThrough + 1, events.length))
     })
   }
 
-  async function searchRows(query, limit, allEvents, speechOnly) {
+  async function searchRows(identity, query, limit, allEvents, speechOnly) {
     if (typeof query !== 'string') throw new TypeError('Search query must be a string')
     checkedInteger(limit, 'limit')
     const needle = query.toLowerCase()
     if (!needle.trim() || !limit) return []
     const states = await ownStates()
-    const results = await Promise.all(states.map(async ({ header }) => {
+    const results = await Promise.all(states.filter(state => archiveAccess(identity, state)).map(async ({ header }) => {
       try {
-        return await inspect(header.id, (events, state, end) => {
+        return await inspect(identity, header.id, (events, state, end) => {
+          const shared = archiveAccess(identity, state) === 'speech'
+          const includeData = allEvents && !shared
           const matches = []
           for (let index = state.inheritedEventCount; index < end; index++) {
             const event = events[index]
-            if (!allEvents && !isSpeech(event.type)) continue
-            const entry = entryOf(event, state, allEvents)
-            if (speechOnly && !isOriginalSpeech(entry)) continue
+            if (!includeData && !isSpeech(event.type)) continue
+            const entry = entryOf(event, state, includeData)
+            if ((shared || speechOnly) && !isOriginalSpeech(entry)) continue
             if (entry.text.toLowerCase().includes(needle)
-              || (allEvents && (event.type.toLowerCase().includes(needle)
+              || (includeData && (event.type.toLowerCase().includes(needle)
                 || (entry.representation === 'text'
                   && JSON.stringify(event.data ?? null).toLowerCase().includes(needle))))) {
               matches.push(entry)
@@ -427,13 +430,10 @@ export function createArchive(ctx, api, config = {}) {
       || right.time - left.time || left.sessionId.localeCompare(right.sessionId) || right.seq - left.seq).slice(0, limit)
   }
 
-  const search = (query, limit = 20, options) => searchRows(query, limit, options?.allEvents === true, false)
-  const searchSpeech = (query, limit = 20) => searchRows(query, limit, false, true)
-
-  async function comparePassages(subjects, variants, exclude) {
+  async function comparePassages(identity, subjects, variants, exclude) {
     const sessions = await ownStates()
-    const parts = await Promise.all(sessions.filter(({header}) => header.id !== exclude.childId).map(({header}) =>
-      inspect(header.id, (events, state, end) => {
+    const parts = await Promise.all(sessions.filter(state => archiveAccess(identity, state) && state.header.id !== exclude.childId).map(({header}) =>
+      inspect(identity, header.id, (events, state, end) => {
         const turns = []
         let pair
         for (let i = state.inheritedEventCount; i < end; i++) {
@@ -494,21 +494,23 @@ export function createArchive(ctx, api, config = {}) {
     return {leaders, directory}
   }
 
-  async function read(sessionId, seq, radius = 0) {
+  async function read(identity, sessionId, seq, radius = 0) {
     if (typeof sessionId !== 'string' || !sessionId) throw new TypeError('A session ID is required')
     checkedInteger(seq, 'seq')
     checkedInteger(radius, 'radius')
-    return inspect(sessionId, (events, state, end) => {
+    return inspect(identity, sessionId, (events, state, end) => {
       if (seq >= end) return []
+      const shared = archiveAccess(identity, state) === 'speech'
       return events.slice(Math.max(0, seq - radius), Math.min(end, seq + radius + 1))
-        .map((event) => entryOf(event, state, true))
+        .map(event => entryOf(event, state, !shared))
+        .filter(row => !shared || (isOriginalSpeech(row) && row.text.trim()))
     })
   }
 
   // Find the first substantive model speech before the next real user turn.
-  async function followingReply(sessionId, seq) {
+  async function followingReply(identity, sessionId, seq) {
     checkedInteger(seq, 'seq')
-    return inspect(sessionId, (events, state, end) => {
+    return inspect(identity, sessionId, (events, state, end) => {
       if (seq < state.inheritedEventCount || seq >= end || events[seq].type !== 'user/message'
         || !isOriginalSpeech(entryOf(events[seq], state))) return []
       for (let i = seq + 1; i < end; i++) {
@@ -523,9 +525,9 @@ export function createArchive(ctx, api, config = {}) {
   }
 
   // Stay inside this session's own confirmed history, skipping injected user-role events.
-  async function previousUserOfReply(sessionId, seq) {
+  async function previousUserOfReply(identity, sessionId, seq) {
     checkedInteger(seq, 'seq')
-    return inspect(sessionId, (events, state, end) => {
+    return inspect(identity, sessionId, (events, state, end) => {
       if (seq >= end || events[seq].type !== 'assistant/message' || !isOriginalSpeech(entryOf(events[seq], state))) return []
       for (let n = seq - 1; n >= state.inheritedEventCount; n--) {
         if (events[n].type !== 'user/message') continue
@@ -551,7 +553,11 @@ export function createArchive(ctx, api, config = {}) {
     if (stopped || reconciliation) return
     reconciliation = (async () => {
       if (!loadedArchives) {
-        for (const { header } of await ownStates()) tracked.add(header.id)
+        for (const state of await ownStates()) {
+          if (!api.identities || api.sessionIds.has(state.sessionKind === 'child' ? state.parentSessionId : state.header.id)) {
+            tracked.add(state.header.id)
+          }
+        }
         loadedArchives = true
       }
       const snapshots = await ctx.sessionPersistence.list()
@@ -607,5 +613,22 @@ export function createArchive(ctx, api, config = {}) {
     reconcile()
   }, 'haimati archive reconciliation')
 
-  return { sync, search, searchSpeech, comparePassages, read, followingReply, previousUserOfReply }
+  function forIdentity(identity) {
+    if (api.identities && (!identity || api.identities.get(identity.id) !== identity)) throw new Error('Unknown archive identity')
+    return {
+      // The lookup parent can reject an out-of-scope locator before dispatching a reader.
+      async canReadSession(id) {
+        if (!identity || identity.owned.has(id)) return true
+        const state = await readState(paths(id).state)
+        return Boolean(state && state.header.id === id && archiveAccess(identity, state))
+      },
+      search: (query, limit = 20, options) => searchRows(identity, query, limit, options?.allEvents === true, false),
+      searchSpeech: (query, limit = 20) => searchRows(identity, query, limit, false, true),
+      comparePassages: comparePassages.bind(null, identity),
+      read: read.bind(null, identity),
+      followingReply: followingReply.bind(null, identity),
+      previousUserOfReply: previousUserOfReply.bind(null, identity),
+    }
+  }
+  return api.identities ? { forIdentity, sync } : { ...forIdentity(), sync }
 }

@@ -789,7 +789,7 @@ async function archiveAfterSettlement(started, ctx, request, childId, shutdown) 
     && header.createdAt === child.session.header.createdAt && header.origin === 'subagent'
     && header.agentPreset === LOOKUP_PRESET && header.parentSession === request.parent.id) {
     // The common archive reconciler picks up the session after the first sync records it.
-    await request.archive.sync(childId);
+    await request.syncArchive(childId);
   }
 }
 
@@ -813,8 +813,9 @@ export function mountLookup(ctx, api, config = {}) {
     && ctx.agents.get(agent.id) === agent && api.isMain(agent.id);
   ctx.effect(() => () => shutdown.abort());
   ctx.on('session/event', (session, event) => {
-    if (event.type === 'turn/start' && !api.isMain(session.id)) return;
-    observeLookupTurn(turns, previousTurns, session, event, api.memory);
+    if (!api.isMain(session.id)) return;
+    const resources = api.forSession ? api.forSession(session.id) : api;
+    observeLookupTurn(turns, previousTurns, session, event, resources.memory);
   });
 
   // A missing or mis-mounted reader must fail before the runtime can start a model step.
@@ -841,14 +842,15 @@ export function mountLookup(ctx, api, config = {}) {
     isConcurrencySafe: ({ sessionId, seq }) => sessionId === undefined && seq === undefined,
     async execute(args, exec) {
       if (!authorize(exec.agent) || shutdown.signal.aborted) return reply('unavailable');
-      const archive = api.archive;
+      const resources = api.forSession ? api.forSession(exec.agent.id) : api;
+      const { archive, memory } = resources;
       if (!archive || !ctx.get('subagents') || !ctx.get('sessionPersistence')) return reply('unavailable');
       const batch = turns.get(exec.agent.session)?.batch;
       if (batch?.ready) await batch.ready;
       let noteIds = batch?.noteIds;
       const hint = loneSessionId(args);
-      if (hint && (!batch?.ready || exec.parent) && api.memory?.knownNoteIds) {
-        noteIds = new Set(await api.memory.knownNoteIds(new Set([hint])));
+      if (hint && (!batch?.ready || exec.parent) && memory?.knownNoteIds) {
+        noteIds = new Set(await memory.knownNoteIds(new Set([hint])));
       }
       const input = lookupInput(args, noteIds);
       if (!input) return reply('invalid_input');
@@ -878,6 +880,9 @@ export function mountLookup(ctx, api, config = {}) {
       let request;
       try {
         signal.throwIfAborted();
+        if (task.locator && archive.canReadSession && !await waitFor(archive.canReadSession(task.locator.sessionId), signal)) {
+          return reply('no_match');
+        }
         const sameSource = await readVerifiedSource(task, archive, signal);
         if (sameSource) return finishLookup(task, sameSource);
         if (task.question?.beforeDispatch && !task.locator) return task.question.beforeDispatch;
@@ -913,7 +918,7 @@ export function mountLookup(ctx, api, config = {}) {
             && other.text.length > quote.text.length && other.offset <= quote.offset
             && other.text.slice(quote.offset - other.offset).startsWith(quote.text)));
         }
-        const selected = !task.recoveredNoteId && await decideMaterials(ctx, api, parent.session,
+        const selected = !task.recoveredNoteId && await decideMaterials(ctx, resources, parent.session,
           carried.length ? { ...task, priorQuestions: recentQuestions } : task,
           [...quotes, ...carried].map(quote => ({ kind: 'verified-quotation', quote })), signal, timeoutMs);
         signal.throwIfAborted();
@@ -924,7 +929,7 @@ export function mountLookup(ctx, api, config = {}) {
         const evidence = new Map();
         const hints = knownEvidence(task.batch?.judged ? [] : quotes, evidence);
         request = {
-          parent, authorize, archive, signal, priorUserQuestion: recentQuestions.priorUserQuestion, shortSources: new Map(),
+          parent, authorize, archive, syncArchive: id => api.archive.sync(id), signal, priorUserQuestion: recentQuestions.priorUserQuestion, shortSources: new Map(),
           prompt: undefined,
           preparedQuotes: new Map(), readPositions: new Set(), searchClues: task.searchClues ?? [], limit: task.limit,
           pairedReplies: new Map(), openedExchanges: new Map(), searchViews: new Map(), reviewedSources: new Set(), questionId: task.questionId,

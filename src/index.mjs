@@ -3,6 +3,7 @@ import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import AgentPreset from '@deepseek-ai/dsh-agent-preset';
 import { createArchive } from './archive.mjs';
+import { bindLegacyOwner, identityScope } from './identities.mjs';
 import { createMemory } from './memory.mjs';
 import { mountRecall } from './recall.mjs';
 import { mountLookup } from './lookup.mjs';
@@ -40,7 +41,7 @@ export async function apply(ctx, config = {}) {
   if (!Number.isSafeInteger(interval) || interval < 1 || interval > 2_147_483_647) {
     throw new RangeError('archiveIntervalMs must be a positive timer interval in milliseconds');
   }
-  const scope = sessionScope(ctx, config);
+  const scope = identityScope(ctx, config) ?? sessionScope(ctx, config);
   await mkdir(config.dataRoot, { recursive: true });
   const root = await realpath(config.dataRoot);
   let components;
@@ -58,9 +59,17 @@ export async function apply(ctx, config = {}) {
     components = ctx.plugin({
       name: 'haimati-memory-components',
       async apply(componentCtx) {
+        await bindLegacyOwner(root, config.legacyMemoryOwner);
         const api = { root, ...scope };
         api.archive = await createArchive(componentCtx, api, { ...config, archiveIntervalMs: interval });
         api.memory = await createMemory(componentCtx, api, config);
+        if (scope.identities) {
+          const resources = new Map();
+          for (const identity of scope.identities.values()) {
+            resources.set(identity, { memory: api.memory.forIdentity(identity), archive: api.archive.forIdentity(identity) });
+          }
+          api.forSession = id => resources.get(scope.identityFor(id));
+        }
         await mountRecall(componentCtx, api, config);
         // A host with no delegation service can still remember and carry on chatting.
         const reader = componentCtx.inject(['agentPresets', 'subagents'], async lookupCtx => {
