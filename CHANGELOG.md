@@ -2,6 +2,16 @@
 
 本页按版本倒序记录用户可见的变化。日期按北京时间列出。
 
+## [v0.1.73-rc.2] · 预发布候选 · 2026-12-09
+
+### 改进
+
+- 修订 `src/recall.mjs` 与 `src/lookup.mjs` 中面向模型的内部提示与回执文案，去除“派人 / 查档员 / 读档”等外显后台机制措辞，改为第一人称的已知/尚未核对表述，日常对话避免向用户播报内部查证流程。
+- 缺少场合线索且尚无实际候选时，提示仅自然追问一个能区分场合的细节，不自编选项或举例让用户二选一。
+- 保留原有工具名、状态字段、触发条件、未核对与已核对未命中的区分，以及用户主动问起查证经过时的如实说明。
+
+[与 v0.1.73-rc.1 比较](https://github.com/sharrrr/DSH-Haimati/compare/v0.1.73-rc.1...v0.1.73-rc.2) · [发行与附件状态](https://github.com/sharrrr/DSH-Haimati/releases)
+
 ## [v0.1.73-rc.1] · 预发布候选 · 2026-12-08（源码标签日期）
 
 ### 新增
@@ -26,5 +36,6 @@
 
 [首发说明与安装包](https://github.com/sharrrr/DSH-Haimati/releases/tag/v0.1.72)
 
+[v0.1.73-rc.2]: https://github.com/sharrrr/DSH-Haimati/tree/v0.1.73-rc.2
 [v0.1.73-rc.1]: https://github.com/sharrrr/DSH-Haimati/tree/v0.1.73-rc.1
 [v0.1.72]: https://github.com/sharrrr/DSH-Haimati/tree/v0.1.72

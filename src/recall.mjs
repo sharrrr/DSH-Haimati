@@ -15,7 +15,7 @@ const REPLY_CONTEXT = {
   verify: '对方已经把核对这件事托给你了。现在由你调用 haimati_lookup，带着前文检索查实，再把实际查到的原文或结果交给对方。不需要再问一次要不要翻。',
   identify: '你们刚才还没认出具体是哪一回，对方现在补了可定位的区别。接着刚才的辨认，用这条新线索和前文主动调用 haimati_lookup 核原档，再告诉他能对上哪里。若查后仍有两件都像，再问能分开它们的细节。',
 };
-const ARCHIVE_CONTEXT = CHAT_CONTEXT + '这段聊天已压缩，旧发言另有会话档案。眼前缺少某句话时，档案里是否有它仍待核实。';
+const ARCHIVE_CONTEXT = CHAT_CONTEXT + '前面的聊天已压缩，先前的发言另有留存。眼前没看到某句旧话，还不能判断以前有没有说过。';
 const CLEARED_CONTEXT = 'Current runtime context: none. Earlier runtime-context snapshots no longer apply.';
 const RETRIEVAL_MS = 500;
 const RECALL_LIMIT = 2;
@@ -435,7 +435,7 @@ export function mountRecall(ctx, api, _config) {
           const pending = state.askedArchive && state.archiveAlternatives
             ? '这些事先前都说得通。核到原话可告诉对方；若用户还没给区别，问哪个就好。档案未写另一件的某个细节，不能凭此排除它。\n' + state.archiveAlternatives + '\n' : '';
           if (state.timing?.beforeDispatch) {
-            return '工具刚刚只判断了题意，还没有派人或读档。这一步直接用自己的口吻问对方一个场合细节，问完等答复。';
+            return '还没认出是哪一次，也还没核对原话。问对方一个能区分场合的细节，等他回答。';
           }
           const intent = state.timing?.choice.intent;
           if (!state.askedArchive && REPLY_CONTEXT[intent]) {
@@ -450,11 +450,11 @@ export function mountRecall(ctx, api, _config) {
           }
           if (!state.compacted) return pending;
           if (state.askedArchive) {
-            return pending + ARCHIVE_CONTEXT + '本轮已经请求核对。原句真实只能证实这件事发生过。若用户的线索还能指另一次，带着区别问一句，再由对方确认。核对摘录的版本和句子起止；用户要原话或接着请你核时，把已查到的所问原句直接给用户核对，无需对方先贴一份。原文外的标签和说明放在引文外。已经答全就停，即使源发言后面还有别的文字。只有转述或摘到另一版时沿同一出处接着读。查证失败就交代这次结果，不因换了说法再派一人。';
+            return pending + ARCHIVE_CONTEXT + '按这次核对的实际结果回答。原句真实只能证实这件事发生过。若用户的线索还能指另一次，带着区别问一句，再由对方确认。核对摘录的版本和句子起止；用户要原话或接着请你核时，把已查到的所问原句直接给用户核对，无需对方先贴一份。原文外的标签和说明放在引文外。已经答全就停，即使源发言后面还有别的文字。只有转述或摘到另一版时沿同一出处接着读。未能核实就说哪里还没对上，同一线索无需换个说法再查。';
           }
           return ARCHIVE_CONTEXT + (state.canLookup
-            ? '本轮查档入口已开放。对方问你还记得多少，是想听你现在怎么想；能想起就说，模糊就直说。对方把核实这件事托给你时，由你带着前面谈到的线索调用 haimati_lookup，读回以前的用户发言再回答。无需让对方重复一遍或再同意一次。'
-            : '本轮没有查档入口。压缩只缩短聊天上下文，原始档案是另外保存的。若缺原句，简短说明“我目前看不到它，还没翻过原档，等能查时我来核”。这时对某句话究竟有没有记过、存过，你没有依据。');
+            ? '对方问你还记得多少，是想听你现在怎么想；能想起就说，模糊就直说。对方把核实这件事托给你时，由你带着前面谈到的线索调用 haimati_lookup，读回以前的用户发言再回答。无需让对方重复一遍或再同意一次。'
+            : '眼下无法核对旧发言。缺原句时，只说目前能确定的部分，原话留待核实。');
         },
       }));
       state.disposers.push(agent.ctx.systemPrompt.context({

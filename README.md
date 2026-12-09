@@ -7,7 +7,7 @@
 | 版本 | 适用场景 | 获取 |
 | --- | --- | --- |
 | **v0.1.72 · 最新稳定版** | 接续一个助手，或让已绑定的主会话共享重点和开场。 | [下载稳定版安装包](https://github.com/sharrrr/DSH-Haimati/releases/download/v0.1.72/dsh-haimati-0.1.72.tgz) |
-| **v0.1.73-rc.1 · 预发布候选** | 同一 DSH 实例里的多个助手各记各的重点和开场；可授权一个身份只读指定旧会话的原话。 | [候选版源码](https://github.com/sharrrr/DSH-Haimati/tree/v0.1.73-rc.1) · [查看发行与附件状态](https://github.com/sharrrr/DSH-Haimati/releases) |
+| **v0.1.73-rc.2 · 预发布候选** | 同一 DSH 实例里的多个助手各记各的重点和开场；可授权一个身份只读指定旧会话的原话；优化日常查证内部提示，避免向用户外显“查档员 / 读档”等后台机制。 | [候选版源码](https://github.com/sharrrr/DSH-Haimati/tree/v0.1.73-rc.2) · [查看发行与附件状态](https://github.com/sharrrr/DSH-Haimati/releases) |
 
 首次从共享重点切换到多个身份时，先决定哪个身份接续整份旧重点库。[逐版更新与迁移说明](CHANGELOG.md)
 
@@ -22,7 +22,7 @@
 
 <a id="multiple-identities"></a>
 
-## 一个实例中的两个身份（0.1.73-rc.1 候选）
+## 一个实例中的两个身份（0.1.73-rc.2 候选）
 
 为每个助手指定稳定的身份 ID，把接续该助手的普通主会话列入同一项 `mainSessionIds`。这些会话共用该身份的重点、开场选择和更正记录，其他身份各自保存。以下为组件的 `config` 字段示例，请替换路径和会话 ID。
 
@@ -54,7 +54,7 @@ identities:
 ## 快速开始
 
 1. 在现用的 DSH profile 中，按安装文档找到目标普通主会话的 ID。文档用空白会话演示，你可以直接选自己的现有会话。插件要求 Node.js 24 或更高版本。清单声明的 DSH peer 版本为 `0.2.2-rc.1` 或 `0.2.2-rc.5`。此前的桌面实测针对原实现，组合为 DSH `0.2.2-rc.5` 与 Electron `44.7.0`。公开包在 rc.5 隔离宿主中的原生安装和启用另行验收，以对应发行包的验收结果为准。[包清单](package.json)
-2. 在管理页安装本地包 `dsh-haimati-0.1.73-rc.1.tgz`，先保持组件停用。从上方候选版标签取得源码后，可在该版本根目录运行 `npm pack --offline --ignore-scripts` 生成同名包。退出桌面，在该 profile 的 `cordis.patch.yml` 中给 `haimati` 设置专用绝对路径 `dataRoot`，并将现有会话 ID 填入 `mainSessionIds`。也可用专属预设 `mainPreset` 绑定。重开同一 profile，按需先启用包，再启用组件。看到“运行中”后回到原会话。[安装步骤与配置位置](docs/INSTALL.md) · [随包默认配置](cordis.patch.yml)
+2. 在管理页安装本地包 `dsh-haimati-0.1.73-rc.2.tgz`，先保持组件停用。从上方候选版标签取得源码后，可在该版本根目录运行 `npm pack --offline --ignore-scripts` 生成同名包。退出桌面，在该 profile 的 `cordis.patch.yml` 中给 `haimati` 设置专用绝对路径 `dataRoot`，并将现有会话 ID 填入 `mainSessionIds`。也可用专属预设 `mainPreset` 绑定。重开同一 profile，按需先启用包，再启用组件。看到“运行中”后回到原会话。[安装步骤与配置位置](docs/INSTALL.md) · [随包默认配置](cordis.patch.yml)
 3. 在原会话里说“请记住，展签先印两份灰稿，周四看完色样再定纸张。”确认工具回执显示保存成功。等归档完成后，也可以在这里请助手查一句安装前说过的话，核对引文、会话 ID 和事件号。若想体验跨会话接续，可再绑定一个普通主会话，在那里问“展签上次定到哪一步了？”[使用示例](docs/USAGE.md)
 
 ## 升级 DSH 前后

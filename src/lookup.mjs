@@ -21,20 +21,20 @@ const LOOKUP = 'haimati_lookup';
 const wordSegmenter = new Intl.Segmenter('zh', { granularity: 'word' });
 const EXACT_NOTICE = '所选摘录已按起止位置完整回传。truncated 和 nextOffset 说明源发言还有其他内容。摘录已回答本问时可直接使用，仅在仍缺所问文字或需要上下文时续读。';
 const lookupNotices = {
-  failed: '查档员未能交回可核实的原文。',
-  invalid_result: '查档员的回复没有通过原文核对。',
-  timeout: '这次查档超时，未能核实原文。',
-  unavailable: '查档服务暂不可用。',
-  cancelled: '这次查档已中止。',
-  invalid_input: '这次委托的参数无效，未执行查档。',
-  no_match: '本次检索没有选出匹配的引文。能确认的是：按这次的线索没查到所问原文。',
+  failed: '这次没能取得可核实的原话。',
+  invalid_result: '这次的结果没能和原文对上。',
+  timeout: '这次没能在时限内核实原话。',
+  unavailable: '眼下无法核对原话。',
+  cancelled: '这次核对已中止。',
+  invalid_input: '这次提供的参数无效，尚未开始核对。',
+  no_match: '按这次的线索没找到能引用的所问原话。',
 };
 
 function reply(status, citations = []) {
-  if (status === 'merged') return { status, citations, notice: '已合并到同一问题的查档请求；此调用没有独立执行，也不是一次未命中。' };
+  if (status === 'merged') return { status, citations, notice: '同一问题已合并核对，这次没有单独的结果。' };
   const notice = lookupNotices[status];
   return notice
-    ? { status, citations, notice: notice + ' 这份回执不能判断记录是否存在。' }
+    ? { status, citations, notice: notice + ' 据此无法判断有没有相关记录。' }
     : { status, citations };
 }
 
@@ -42,11 +42,11 @@ function lookupOutcome(status, request) {
   const result = reply(status);
   if (request?.comparing || request?.userWords && request?.archive?.followingReply) {
     result.occasionConfirmed = false;
-    result.notice = status === 'timeout' ? '这次派查到时，仍未核准是哪一次。' : '这次没有核准用户指的是哪一次。';
+    result.notice = status === 'timeout' ? '这次没能在时限内确定是哪一次。' : '这次没有核准用户指的是哪一次。';
     result.notice += '用一句话说明没对上；需要时只问一个能区分场合的细节。';
     return result;
   }
-  if (request?.sawRecords) result.notice = lookupNotices[status] + ' 查档员确实见到了档案条目。本次结果不足以断言档案里没有这项记录。';
+  if (request?.sawRecords) result.notice = lookupNotices[status] + ' 已经见到一些记录，仍无法确定其中有没有所问的原话。';
   return result;
 }
 
@@ -76,7 +76,7 @@ function timedOutLookup(request, task) {
   }
   if (candidates.size) {
     result.readCandidates = [...candidates.values()].slice(-task.limit);
-    result.notice = '查档到时。以下是查档员已经读全的原发言，尚未选定哪条回答了本问。按说话人、版本和内容核对，吻合即可逐字引用；仍不清楚就说明缺哪条线索。';
+    result.notice = '核对时间已到。以下原发言已读全，还要判断哪段能回答这次的问题。按说话人、版本和内容核对，吻合即可逐字引用；仍不清楚就说明缺哪条线索。';
     if (candidates.size > task.limit) result.notice += '这里只列最后读到的候选。';
   }
   return result;
@@ -378,7 +378,7 @@ async function readVerifiedSource(task, archive, signal) {
     const offsets = term ? [...new Set([row.text.indexOf(term), row.text.lastIndexOf(term)])].slice(0, task.limit) : [];
     const windows = offsets.map(at => boundQuotation(boundedReadCitation(row, Math.max(0, at - 45), 180)));
     const result = windows.length ? presentCitations(windows, task.proofs) : reply('no_match');
-    result.notice = '已在本轮打开的这条原发言内按线索核对，未另派人。窗口只是上下文。仅把原文能支持的版本、正文和限定交给用户；若确需另一份独立出处，可指定 otherSource 再检索全档。';
+    result.notice = '这次只在同一条原发言内核对了线索。摘录周围的文字供理解上下文。仅把原文能支持的版本、正文和限定交给用户；若确需另一份独立出处，可指定 otherSource 再检索全档。';
     return result;
   }
   const window = boundedReadCitation(row, offset, MAX_QUOTE_CODE_POINTS * 2);
@@ -422,7 +422,7 @@ async function locateDifferentSource(task, archive, parentId, signal) {
   }
   while (directory.size > 16) directory.delete(directory.keys().next().value);
   return { status: 'source_candidates', citations: [], sources: [...locations.values()].filter(Boolean),
-    notice: '已检索目录，未重复派人。这些是其他原发言的位置和预览；若一项确与所缺内容有关，可用它的 sessionId 与 seq 核读。已给的摘录能答时，直接答复用户。' };
+    notice: '这些是从目录找到的其他原发言的位置和预览。若一项确与所缺内容有关，可用它的 sessionId 与 seq 核读。已给的摘录能答时，直接答复用户。' };
 }
 
 async function findKnownQuote(task, archive, signal) {
@@ -573,7 +573,7 @@ function verifiedReply(result, request, { limit, locator }) {
 
 function askForDetail() {
   return { status: 'clarify', citations: [],
-    notice: '只问用户一句：还记得当时在谈什么具体事情，或记得一点答话吗？当前没有可给出的引文或候选。直接问，不声称已翻到或命中，也不用举例。' };
+    notice: '目前还没有能引用的原话或能供辨认的候选。只问一句，请对方补一个能认出场合的细节。不要自拟候选或举例。' };
 }
 
 async function indexedDecision(ctx, task, request, citation, signal, timeoutMs) {
@@ -602,7 +602,7 @@ async function indexedDecision(ctx, task, request, citation, signal, timeoutMs) 
     }));
     return { status:'clarify', citations: [], possibilities,
       question: '是我当时说「' + a.words + '」那回，还是说「' + b.words + '」那回？',
-      notice: '把 question 这一句自然地问给用户，等用户辨认场合。' };
+      notice: '可以用 question 里两段答话的区别，请用户辨认场合。' };
   }
   if (choices?.length === 1 && citation && !citation.truncated && citation.text === choices[0].pair.user.text
     && sameEvent(choices[0].pair.user, citation)) {
@@ -650,7 +650,7 @@ async function reviewComparedExchanges(ctx, task, request, verified, signal, tim
     signal.throwIfAborted();
     if (alternatives.length === 2) {
       return {status: 'clarify', citations: [], possibilities: alternatives,
-        notice: '只问一句：是我当时答应第一种做法那回，还是我答应另一种做法那回？按两段 replyWords 的真实区别自然措辞。两处都是助手的答话。'};
+        notice: '两段 replyWords 都是助手当时的答话。用它们实际说法的区别问一句，请用户辨认。'};
     }
     const [reported] = alternatives;
     if (reported?.reported && verified.status !== 'ok') {
@@ -827,11 +827,11 @@ export function mountLookup(ctx, api, config = {}) {
 
   ctx.tools.register(defineTool({
     name: LOOKUP,
-    description: '委托一位只读查档员取回带出处的原文。用户交托核实旧事、准确措辞，或你们正辨认某次往事而用户刚补了定位线索时，带着前文直接委托并用返回的原文作答。仅问记不记得，照实凭印象回答，含混时反问一个区别。日常接续凭已有重点回答，用户只问下一步，知道要做什么就接着聊。同一疑点的线索一次提交。本轮已核实的原文可直接沿用。',
+    description: '核对旧发言，取得带出处的原文。日常聊天只说能确认什么、哪里还没对上；对方问起查证经过时，再如实说明。用户交托核实旧事、准确措辞，或你们正辨认某次往事而用户刚补了定位线索时，带着前文线索直接核对，按实际结果作答。仅问记不记得，照实凭印象回答，含混时反问一个区别。日常接续凭已有重点回答，用户只问下一步，知道要做什么就接着聊。同一疑点的线索一次提交。本轮已核实的原文可直接沿用。',
     parameters: {
       query: { type: 'string', required: true, description: 'What to find, up to 512 UTF-16 code units.' },
-      subject: { type: 'string', description: 'For a remembered incident without the exact wording, give its short topic name separately from the action. The reader will compare alternative exchanges.' },
-      userWords: { type: 'boolean', description: 'Set true when looking for what the user said. The reader can follow an assistant reply back to one genuine user message.' },
+      subject: { type: 'string', description: 'For a remembered incident without the exact wording, give its short topic name separately from the action so similar exchanges can be compared.' },
+      userWords: { type: 'boolean', description: 'Set true when looking for what the user said. An assistant reply can help locate the original user message.' },
       otherSource: { type: 'boolean', description: 'After opening a known source, follow-ups use that same speech. Set true only to seek a different source for a distinct missing fact.' },
       limit: { type: 'integer', description: 'Maximum returned quotations. Defaults to 1 for one query. Positive integers above 2 are capped at 2.' },
       sessionId: { type: 'string', description: 'Archive session ID from a verified citation, paired with seq. A memory note ID is not an archive position. For a first search, send query alone.' },
@@ -858,7 +858,7 @@ export function mountLookup(ctx, api, config = {}) {
       const task = prepareLookup(turns, exec, input);
       if (!task) return reply('merged');
       if (task.awaitingSourceWindow) {
-        return { status: 'merged', citations: [], notice: '本步已有同一轮已知原文的定位续读。先核其回文；若另一个独立问题仍缺出处，再单独提出。此次泛查未派人。' };
+        return { status: 'merged', citations: [], notice: '这次没有另作泛查。先看同一出处续读的结果，若另一个独立问题仍缺出处，再单独核对。' };
       }
 
       const parent = exec.agent;
@@ -887,16 +887,16 @@ export function mountLookup(ctx, api, config = {}) {
         if (sameSource) return finishLookup(task, sameSource);
         if (task.question?.beforeDispatch && !task.locator) return task.question.beforeDispatch;
         if (task.question?.compared && (!task.locator || !priorQuotes(task).some(row => sameEvent(row, task.locator)))) {
-          return { status: 'merged', citations: [], notice: '本次调用没有再派人。沿用上份查档结果；如未核准，就问用户一个区别。' };
+          return { status: 'merged', citations: [], notice: '沿用上次核对的结果。如果还没认出是哪次，就问一个能区分场合的细节。' };
         }
         const exhausted = task.failures?.get(failedLookupKey(task))
           ?? (!task.locator && !task.otherSource && task.question?.searchTimeout);
         if (exhausted) {
           if (exhausted.readCandidates && parent.session.deriveMessages().some(message => message.role === 'tool'
             && message.content[0]?.text === JSON.stringify(exhausted))) {
-            return { status: 'timeout', citations: [], notice: '上一份回执中已有读全的候选原发言，本次未重复派查。' };
+            return { status: 'timeout', citations: [], notice: '先前已有读全的候选原发言，可据此判断是否吻合。这次没有重新核对。' };
           }
-          return { ...exhausted, notice: exhausted.notice + ' 本轮已核过相同线索，这次未再派查。' };
+          return { ...exhausted, notice: exhausted.notice + ' 本轮已用过相同线索，这次没有重新核对。' };
         }
         const previous = task.forceArchive ? undefined : await findKnownQuote(task, archive, signal);
         signal.throwIfAborted();
