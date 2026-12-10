@@ -2,6 +2,16 @@
 
 本页按版本倒序记录用户可见的变化。日期按北京时间列出。
 
+## [v0.1.73-rc.3] · 预发布候选 · 2026-12-10
+
+### 改进
+
+- 已授权的主会话持续挂载 `haimati_lookup`，普通回复提示沿用当前请求。
+- 闲聊、回想、询问进展、托记，或开场重点已足够时，误调查档工具只返回提示。
+- 本地留言板的自动未读提醒会从联想判断和近期对话中滤除。同轮有用户发言时，按用户发言继续处理。
+
+[与 v0.1.73-rc.2 比较](https://github.com/sharrrr/DSH-Haimati/compare/v0.1.73-rc.2...v0.1.73-rc.3) · [发行与附件状态](https://github.com/sharrrr/DSH-Haimati/releases)
+
 ## [v0.1.73-rc.2] · 预发布候选 · 2026-12-09
 
 ### 改进
@@ -36,6 +46,7 @@
 
 [首发说明与安装包](https://github.com/sharrrr/DSH-Haimati/releases/tag/v0.1.72)
 
+[v0.1.73-rc.3]: https://github.com/sharrrr/DSH-Haimati/tree/v0.1.73-rc.3
 [v0.1.73-rc.2]: https://github.com/sharrrr/DSH-Haimati/tree/v0.1.73-rc.2
 [v0.1.73-rc.1]: https://github.com/sharrrr/DSH-Haimati/tree/v0.1.73-rc.1
 [v0.1.72]: https://github.com/sharrrr/DSH-Haimati/tree/v0.1.72

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { subjectClues } from './passage-comparison.mjs';
 import { isOriginalSpeech } from './archive.mjs';
+import { isUnreadNotice } from './conversation-recall.mjs';
 import { conversationTiming, decideMaterials, confirmsOccasion, distinguishOccasions, matchingOccasions, occasionDetail, openingPreflight, replyContrasts, selectExchanges } from './lookup-materials.mjs';
 import {
   boundedReadCitation, hasReaderScope, jsonOutput, lookupPositionKey, lookupRequests, LOOKUP_PRESET,
@@ -183,7 +184,7 @@ function observeLookupTurn(turns, previousTurns, session, event, memory) {
   if (!turn) return;
 
   const { data } = event;
-  if (event.type === 'user/message' && data.source?.kind === 'user') {
+  if (event.type === 'user/message' && data.source?.kind === 'user' && !isUnreadNotice(data)) {
     const raw = data.content.filter(block => block.type === 'text').map(block => block.text).join('\n');
     turn.question = {
       id: data.id, time: event.time, text: raw.slice(0, MAX_USER_QUESTION),
@@ -493,7 +494,8 @@ function materialReply(task, materials) {
 
 function precedingUserQuestions(session, questionId) {
   if (!questionId) return {};
-  const questions = session.deriveMessages().filter(message => message.source?.kind === 'user' && message.role === 'user');
+  const questions = session.deriveMessages().filter(message =>
+    message.source?.kind === 'user' && message.role === 'user' && !isUnreadNotice(message));
   const index = questions.findIndex(message => message.id === questionId);
   if (index <= 0) return {};
   const recent = questions.slice(Math.max(0, index - 2), index).map(message =>
@@ -863,9 +865,11 @@ export function mountLookup(ctx, api, config = {}) {
 
       const parent = exec.agent;
       const timing = conversationTiming.get(parent.session);
+      if (timing?.openingNotice && timing.userIds.includes(task.questionId)) {
+        return { status: 'opening', citations: [], notice: timing.openingNotice };
+      }
       if ((timing?.lookupNotice || timing?.recover) && timing.userIds.includes(task.questionId)) {
-        // An older tool definition can still be called. Use the current user's admission;
-        // only a previously unknown intent needs the shared, bounded retry.
+        // Only a previously unknown intent needs the shared, bounded retry.
         const gateSignal = AbortSignal.any([exec.signal, shutdown.signal]);
         const notice = timing.lookupNotice ?? await timing.recover(gateSignal);
         if (gateSignal.aborted) return reply('cancelled');
@@ -1076,10 +1080,11 @@ export function mountLookup(ctx, api, config = {}) {
       }
     },
   }), {
-    when({ agent, modelSelection, signal }) {
+    async when({ agent, modelSelection, signal }) {
       if (!authorize(agent)) return false;
       const preflight = openingPreflight.get(agent.session);
-      return preflight?.(modelSelection, AbortSignal.any([signal, shutdown.signal]), timeoutMs) ?? true;
+      if (preflight) await preflight(modelSelection, AbortSignal.any([signal, shutdown.signal]), timeoutMs);
+      return true;
     },
   });
 }

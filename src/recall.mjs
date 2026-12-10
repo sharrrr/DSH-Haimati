@@ -1,6 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { createUserMessage, isAgentLoopRequest } from '@deepseek-ai/dsh-llm';
-import { selectConversationNote } from './conversation-recall.mjs';
+import { isUnreadNotice, selectConversationNote } from './conversation-recall.mjs';
 import { joinContextSections } from '@deepseek-ai/dsh-system-prompt';
 import { conversationTiming, decideOpening, openingMaterial, openingPreflight } from './lookup-materials.mjs';
 
@@ -26,6 +26,7 @@ const PAUSE_TOPIC = /(?:别\s*再|不要\s*再|先\s*别|不用\s*再)\s*提/u;
 const SELECTED_HEADING = '你亲笔选的接续点，只确认写下时的进度。这条重点已交代用户眼前问的事，就直接接着聊；若停点缺失或对不上新情况，可以补查。';
 const UPDATED_HEADING = '你后来亲笔写下的本轮相关重点，与所选开场来自同一会话。按这里明确写下的进度接续，仍有缺处可以补查。';
 const ORDINARY_HEADING = '你此前亲笔写下的本轮相关重点。按里面明确写下的事实和待办接续，仍有缺处可以补查。';
+const OPENING_NOTICE = '开场亲笔重点已交代眼前的问题。直接按重点接续即可。';
 
 function lookupNotice(intent) {
   if (['chat', 'memory', 'progress', 'present'].includes(intent)) return REPLY_CONTEXT[intent];
@@ -52,6 +53,7 @@ function conversationWindow(messages, currentIds, userText) {
       break;
     }
     if (!(message.role === 'user' && kind === 'user') && !(message.role === 'assistant' && kind === 'model')) continue;
+    if (isUnreadNotice(message)) continue;
     const text = textOf(message);
     if (text) previous.unshift({ role: message.role, text: text.slice(-450) });
   }
@@ -166,6 +168,17 @@ export function mountRecall(ctx, api, _config) {
     return state?.agent.session === session ? state : undefined;
   }
 
+  function setTiming(state, timing) {
+    state.timing = timing;
+    if (timing) conversationTiming.set(state.agent.session, timing);
+    else conversationTiming.delete(state.agent.session);
+  }
+
+  function clearArchiveContext(state) {
+    state.askedArchive = false;
+    state.archiveAlternatives = undefined;
+  }
+
   function retire(state) {
     const snapshot = state.snapshot;
     if (!snapshot) return;
@@ -226,27 +239,30 @@ export function mountRecall(ctx, api, _config) {
     return descriptions;
   }
 
-  async function allowLookup(state, route, lookupSignal, timeoutMs) {
+  async function preflightLookup(state, route, lookupSignal, timeoutMs) {
     // The loop has claimed the input, and is about to lock this step's tool set.
     const claim = state.claimed;
     state.claimed = undefined;
-    if (!claim) return !state.timing?.lookupNotice;
-    const users = claim.messages.filter(message => message.source.kind === 'user');
-    if (!users.length) return !state.timing?.lookupNotice;
-    state.timing = undefined;
-    conversationTiming.delete(state.agent.session);
-    if (users.some(message => !message.content.every(block => block.type === 'text'))) return true;
+    if (!claim) return;
+    const claimedUsers = claim.messages.filter(message => message.source.kind === 'user');
+    if (!claimedUsers.length) return;
+    setTiming(state);
+    const users = claimedUsers.filter(message => !isUnreadNotice(message));
+    if (!users.length) {
+      clearArchiveContext(state);
+      return;
+    }
+    if (users.some(message => !message.content.every(block => block.type === 'text'))) return;
     const question = users.map(textOf).join('\n');
-    if (!question.trim() || PAUSE_TOPIC.test(question)) return true;
+    if (!question.trim() || PAUSE_TOPIC.test(question)) return;
 
     const signal = AbortSignal.any([lookupSignal, state.stop.signal]);
     const session = state.agent.session;
     if (typeof state.memory.conversationCandidates === 'function') {
       const choice = await associate(state, users, question, claim.turn, signal, route);
-      if (signal.aborted) return true;
+      if (signal.aborted) return;
       const timing = { turn: claim.turn, userIds: users.map(row => row.id), choice, lookupNotice: lookupNotice(choice.intent) };
-      state.timing = timing;
-      conversationTiming.set(session, timing);
+      setTiming(state, timing);
       if (!choice.intent) {
         let recovery;
         timing.recover = toolSignal => recovery ??= (async () => {
@@ -266,24 +282,22 @@ export function mountRecall(ctx, api, _config) {
           return timing.lookupNotice;
         })().catch(() => undefined);
       }
-      if (['memory', 'progress', 'present'].includes(choice.intent)) return false;
-      if (choice.intent === 'verify' || choice.intent === 'identify') return true;
+      if (['memory', 'progress', 'present', 'verify', 'identify'].includes(choice.intent)) return;
     }
     // Ordinary conversation may still need its hand-off note selected for the opening reply.
-    const allowWithoutOpening = !state.timing?.lookupNotice;
-    if (!state.fresh || claim.messages.length !== 1 || state.stepStarted) return allowWithoutOpening;
+    if (!state.fresh || users.length !== 1 || claimedUsers.length !== claim.messages.length || state.stepStarted) return;
     const [message] = users;
     const context = await boundedRead(
       async () => typeof state.memory.openingContext === 'function'
         ? state.memory.openingContext(question) : { selected: await state.memory.opening(), later: [] },
       [signal], () => warn('opening memory read failed'),
     );
-    if (signal.aborted) return true;
+    if (signal.aborted) return;
     const visible = session.deriveMessages().map(textOf).concat(question);
     const material = buildRecall(wrapped, [context?.selected], true, undefined, visible);
     const selected = candidateFrom(material, 'opening-note');
     state.prepared = { userId: message.id, turn: claim.turn, material };
-    if (context?.selected && !selected) return allowWithoutOpening;
+    if (context?.selected && !selected) return;
     const options = selected ? [{ material, note: selected }] : [];
     const rows = selected ? context.later?.slice(0, 3) : context?.ordinary?.slice(0, 4);
     const heading = selected ? UPDATED_HEADING : ORDINARY_HEADING;
@@ -294,10 +308,10 @@ export function mountRecall(ctx, api, _config) {
       if (!selected && Number.isFinite(Date.parse(row.createdAt))) note.savedAt = row.createdAt;
       options.push({ material: related, note });
     }
-    if (!options.length) return allowWithoutOpening;
+    if (!options.length) return;
     const decision = await decideOpening(ctx, session, route, question, options.map(option => option.note),
       claim.turn, signal, timeoutMs);
-    if (signal.aborted) return true;
+    if (signal.aborted) return;
     const choice = options.find(option => option.note === decision.selected);
     const hide = choice !== undefined;
     state.prepared = {
@@ -305,7 +319,6 @@ export function mountRecall(ctx, api, _config) {
       material: choice?.material ?? material,
       note: choice?.note ?? selected,
     };
-    return !hide && allowWithoutOpening;
   }
 
   async function prepare(state, input, next) {
@@ -320,10 +333,17 @@ export function mountRecall(ctx, api, _config) {
 
     const session = state.agent.session;
     const actualIds = new Set(decision.messages.filter(message => message.source.kind === 'user').map(message => message.id));
-    const users = input.messages.filter(message => message.source.kind === 'user' && actualIds.has(message.id));
+    const claimedUsers = input.messages.filter(message => message.source.kind === 'user' && actualIds.has(message.id));
+    const users = claimedUsers.filter(message => !isUnreadNotice(message));
+    if (claimedUsers.length && !users.length) {
+      setTiming(state);
+      clearArchiveContext(state);
+      return decision;
+    }
     const userText = users.map(textOf).filter(Boolean).join('\n');
-    const timing = state.timing?.turn === input.turn && users.length === state.timing.userIds.length
-      && users.every((user, index) => user.id === state.timing.userIds[index]) ? state.timing.choice : undefined;
+    const currentTiming = state.timing?.turn === input.turn && users.length === state.timing.userIds.length
+      && users.every((user, index) => user.id === state.timing.userIds[index]) ? state.timing : undefined;
+    const timing = currentTiming?.choice;
     const timedRecall = ['memory', 'verify', 'identify', 'progress', 'present'].includes(timing?.intent);
     const compactionId = state.compactionId;
     const opening = Boolean(compactionId || (users.length && state.fresh));
@@ -411,8 +431,12 @@ export function mountRecall(ctx, api, _config) {
       compactionId,
       ...material,
     };
-    // Start with the admitted definitions even after an earlier host-only request.
-    return openingCheck?.hide || lookupNotice(timing?.intent) ? { ...decision, startsRequestSeries: true } : decision;
+    if (openingCheck?.hide && !currentTiming?.lookupNotice) {
+      const openingTiming = currentTiming ?? { turn: input.turn, userIds: [firstUser.id], choice: {} };
+      openingTiming.openingNotice = OPENING_NOTICE;
+      setTiming(state, openingTiming);
+    }
+    return decision;
   }
 
   function attach(agent) {
@@ -424,7 +448,7 @@ export function mountRecall(ctx, api, _config) {
       stop: new AbortController(), recent: new Map(), disposers: [],
     };
     states.set(agent.id, state);
-    openingPreflight.set(agent.session, (route, signal, timeoutMs) => allowLookup(state, route, signal, timeoutMs));
+    openingPreflight.set(agent.session, (route, signal, timeoutMs) => preflightLookup(state, route, signal, timeoutMs));
     try {
       state.disposers.push(agent.ctx.systemPrompt.context({
         name: 'haimati:archive-context', order: 249, interpolate: false,
@@ -437,8 +461,9 @@ export function mountRecall(ctx, api, _config) {
           if (state.timing?.beforeDispatch) {
             return '还没认出是哪一次，也还没核对原话。问对方一个能区分场合的细节，等他回答。';
           }
+          if (state.timing?.openingNotice) return state.timing.openingNotice;
           const intent = state.timing?.choice.intent;
-          if (!state.askedArchive && REPLY_CONTEXT[intent]) {
+          if ((!state.askedArchive || state.timing?.lookupNotice) && REPLY_CONTEXT[intent]) {
             const report = state.timing?.choice.reported;
             if (report && ['chat', 'present', 'progress'].includes(intent)) {
               const focus = state.timing.choice.focus;
@@ -484,7 +509,7 @@ export function mountRecall(ctx, api, _config) {
     const state = forSession(agent.session);
     if (!state || state.agent !== agent) return;
     states.delete(agent.id);
-    conversationTiming.delete(agent.session);
+    setTiming(state);
     openingMaterial.delete(agent.session);
     openingPreflight.delete(agent.session);
     state.stop.abort();
@@ -502,8 +527,7 @@ export function mountRecall(ctx, api, _config) {
       const { type, data, seq } = event;
       if (type === 'turn/start') {
         state.stepStarted = false;
-        state.askedArchive = false;
-        state.archiveAlternatives = undefined;
+        clearArchiveContext(state);
       } else if (type === 'tool/call' && data.name === 'haimati_lookup') {
         state.askedArchive = true;
       } else if (type === 'step/start') {
@@ -527,8 +551,7 @@ export function mountRecall(ctx, api, _config) {
           && ['identify', 'verify'].includes(timing.choice.intent)) {
           state.checkedLookup = { turn: timing.turn, noteId: timing.choice.note.id };
         }
-        state.timing = undefined;
-        conversationTiming.delete(session);
+        setTiming(state);
         state.selection = undefined;
         state.claimed = undefined;
         state.prepared = undefined;

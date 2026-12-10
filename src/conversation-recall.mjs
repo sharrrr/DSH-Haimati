@@ -9,6 +9,12 @@ const LIMIT = 8;
 const LEXICAL_SLOTS = 5;
 const TIMEOUT_MS = 16000;
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
+const UNREAD_NOTICE = /^【小镇】[^\r\n]+有[ \t]*\d+[ \t]*条未读[。.][ \t]*运行[ \t]+.+\bdm\.py["']?[ \t]+(?:.*[ \t]+)?read$/u;
+
+export function isUnreadNotice(message) {
+  return message.source?.kind === 'user' && message.content.every(block => block.type === 'text')
+    && UNREAD_NOTICE.test(message.content.map(block => block.text).join('\n').trim());
+}
 
 function clip(value, max) {
   if (typeof value !== 'string') return '';
