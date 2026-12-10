@@ -2,6 +2,27 @@
 
 本页按版本倒序记录用户可见的变化。日期按北京时间列出。
 
+## [v0.1.73] · 稳定版 · 2026-12-10
+
+### 新增
+
+- 同一 DSH 实例可配置多个身份。每个身份可绑定多个普通主会话，重点、开场选择和更正记录只在本身份内共享。
+- 在接收方用 `readOnlySessionIds` 列出获准只读的旧主会话。授权为单向，限于用户和助手原话，引用保留原会话署名。来源身份的重点库、工具结果和子会话仍按原权限管理。
+
+### 改进
+
+- 日常查证提示和回执用第一人称说明已知或尚未核对的内容，去掉“派人 / 查档员 / 读档”等后台流程措辞。缺少场合线索且没有实际候选时，只追问一个能区分场合的细节。有候选时可据实消歧。保留未核对与核对后未命中的区分，用户问起查证经过时仍可如实说明。
+- 已授权的主会话持续挂载 `haimati_lookup`，普通回复沿用当前请求。闲聊、回想、询问进展、托记，或开场重点已足够时，误调用只返回提示。
+- 本地留言板的自动未读提醒会从联想判断和近期对话中滤除。同轮的用户发言照常处理。
+- 补充共用工作区时的会话配置、跨身份归档迁移和 DSH 升级核验步骤。
+
+### 迁移注意
+
+- 顶层 `mainSessionIds`、`mainPreset` 可继续使用，已绑定的主会话仍共用重点和开场。改用 `identities` 时，移除顶层预设和非空会话列表。
+- 首次切换可用 `legacyMemoryOwner` 指定唯一继承整份旧重点库的身份。省略时，各身份使用自己的重点库，旧文件保留。会话归档沿用原有目录、事件格式和署名。[配置示例](README.md#multiple-identities)
+
+[与 v0.1.72 比较](https://github.com/sharrrr/DSH-Haimati/compare/v0.1.72...v0.1.73) · [发行与安装包](https://github.com/sharrrr/DSH-Haimati/releases/tag/v0.1.73)
+
 ## [v0.1.73-rc.3] · 预发布候选 · 2026-12-10
 
 ### 改进
@@ -46,6 +67,7 @@
 
 [首发说明与安装包](https://github.com/sharrrr/DSH-Haimati/releases/tag/v0.1.72)
 
+[v0.1.73]: https://github.com/sharrrr/DSH-Haimati/tree/v0.1.73
 [v0.1.73-rc.3]: https://github.com/sharrrr/DSH-Haimati/tree/v0.1.73-rc.3
 [v0.1.73-rc.2]: https://github.com/sharrrr/DSH-Haimati/tree/v0.1.73-rc.2
 [v0.1.73-rc.1]: https://github.com/sharrrr/DSH-Haimati/tree/v0.1.73-rc.1

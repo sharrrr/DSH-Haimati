@@ -1,18 +1,18 @@
 # 安装、停用与归档迁移
 
-Haimati（海马体）是 DeepSeek Harness（DSH）的本地插件。安装包名为 `dsh-haimati`，组件 ID 为 `haimati`。本页以 Windows 桌面为例。多身份候选的会话分组与单向原话授权见[首页配置示例](../README.md#multiple-identities)。
+Haimati（海马体）是 DeepSeek Harness（DSH）的本地插件。安装包名为 `dsh-haimati`，组件 ID 为 `haimati`。本页以 Windows 桌面为例。多身份配置中的会话分组与单向原话授权见[首页配置示例](../README.md#multiple-identities)。
 
 ## 1. 准备空白宿主和安装包
 
 - 0.1.72 原实现的桌面实测组合为 DSH `0.2.2-rc.5` 与 Electron `44.7.0`。`package.json` 的 Node.js 要求是 `>=24`，各 DSH peer 依赖接受清单列出的 `0.2.2-rc.1 || 0.2.2-rc.5`。本页以 rc.5 说明桌面操作，公开件的验证范围以本轮独立核验为准。
 - 首次试用可在测试虚拟机或单独的操作系统用户下正常启动 DSH，使用空白的应用数据、`DSH_HOME` 和工作区。若桌面要求登录，由你使用试验身份完成。只建立合成会话。
-- 已有候选安装包时，保留一份 `dsh-haimati-0.1.73-rc.1.tgz`。若交付同时提供 SHA-256，请先将安装包的完整路径赋给变量，再用 `Get-FileHash -Algorithm SHA256 -LiteralPath "$packagePath"` 核对。恢复安装也使用这份留存文件。
-- 从本项目源码准备安装包时，在含 `package.json` 的目录运行下面的命令。`npm pack` 在当前目录生成 tgz，随后把它留存在一个稳定路径。
+- 下载后，保留一份 `dsh-haimati-0.1.73.tgz`。若交付同时提供 SHA-256，请先将安装包的完整路径赋给变量，再用 `Get-FileHash -Algorithm SHA256 -LiteralPath "$packagePath"` 核对。恢复安装也使用这份留存文件。
+- 从 `v0.1.73` 源码准备安装包时，在含 `package.json` 的目录运行下面的命令。`npm pack` 在当前目录生成 tgz，随后把它留存在一个稳定路径。
 
 ```powershell
 node --version
 npm pack --offline --ignore-scripts
-Get-FileHash -Algorithm SHA256 -LiteralPath .\dsh-haimati-0.1.73-rc.1.tgz
+Get-FileHash -Algorithm SHA256 -LiteralPath .\dsh-haimati-0.1.73.tgz
 ```
 
 ## 2. 先取得主会话 ID
@@ -187,7 +187,7 @@ Haimati 0.1.72 的 [DSH peer 依赖声明](../package.json) 只列出两个精�
 
 1. **核对版本。** 记录实际运行的 DSH runtime 版本和拟用插件的声明。使用目标安装随附的 DSH 命令时，可用 `dsh --version` 辅助核对。rc.5 会检查运行版本是否符合包的声明，在安装、启用或启动加载时都可能拒绝不匹配的包。看到 `incompatible-version`，核对诊断中的包版本、实际 runtime 和未满足的要求。版本豁免只放宽这个检查门槛，不能修复 API 或存储不兼容。
 2. **先在副本试用。** 用目标 DSH 建立独立试验 profile、合成身份和独立数据副本，确认 `dataRoot` 与目标主会话 ID。按第 3 节检查 `dsh-haimati` 的包级开关和 `haimati` 的组件开关。完全退出再重开同一试验 profile，确认组件显示「运行中」。管理页的「已安装」表示包已在当前 profile 中，是否生效要看组件是否显示「运行中」。发送一条合成发言，核对宿主记录和一次实际插件工具回执。
-3. **按现象定位。** 组件显示运行中、当前会话却无功能时，先核对宿主记录里的会话 ID 是否匹配绑定。记重点可用、查档却无法派出时，核对宿主的预设注册与委派服务（`agentPresets`、`subagents` 和可用的 `spawn`）。确认版本不匹配应看宿主诊断。普通闲聊会按意图收起查档入口，单轮少一个工具不能判定为停用。参见[使用说明](USAGE.md)。
+3. **按现象定位。** 组件显示运行中、当前会话却无功能时，先核对宿主记录里的会话 ID 是否匹配绑定。记重点可用、查档却无法派出时，核对宿主的预设注册与委派服务（`agentPresets`、`subagents` 和可用的 `spawn`）。确认版本不匹配应看宿主诊断。已授权的主会话持续挂载 `haimati_lookup`。闲聊等无需查档的场合，误调用只返回提示。参见[使用说明](USAGE.md)。
 
 | 通过标准 | 可观察结果 |
 | --- | --- |
